@@ -269,6 +269,76 @@ function area(label,name,placeholder='',value=''){
 function modal(title,body){
   modalRoot.innerHTML=`
     <div class="modal-backdrop">
+      <section class="modal glass">
+        <button class="modal-close" onclick="closeModal()">×</button>
+        <h2>${title}</h2>
+        ${body}
+      </section>
+    </div>
+  `;
+}
+
+function closeModal(){
+  modalRoot.innerHTML='';
+}
+
+function requireLogin(){
+  if(!me){
+    openAuth();
+    return false;
+  }
+  return true;
+}
+
+function nav(){
+  document.querySelectorAll('.nav-link').forEach(x=>x.classList.toggle('active',x.dataset.page===page));
+}
+
+function account(){
+  const el=document.getElementById('accountArea');
+  el.innerHTML=me
+    ?`<button class="button button-quiet" onclick="go('profile')">${esc(me.minecraft_name||me.email.split('@')[0])}${me.isAdmin?' · OWNER':''}</button><button class="button button-quiet" onclick="logout()">Выйти</button>`
+    :`<button class="button button-quiet" onclick="openAuth()">Войти</button>`;
+}
+
+async function init(){
+  if(!window.portalSupabase){
+    account();
+    app.innerHTML=`<section class="panel glass"><h2>Осталось подключить базу данных</h2><p>Открой файл <strong>config.js</strong> и вставь адрес проекта Supabase, публичный ключ и адрес сайта GitHub Pages. Подробная инструкция находится в README.md.</p></section>`;
+    return;
+  }
+  try{
+    me=(await api('/me')).user;
+  }catch(e){
+    console.error(e);
+  }
+  account();
+  nav();
+  await render();
+}
+
+async function go(p){
+  page=p;
+  currentSection=null;
+  currentTopic=null;
+  nav();
+  await render();
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+document.querySelectorAll('[data-page]').forEach(x=>x.addEventListener('click',()=>go(x.dataset.page)));
+document.getElementById('openAuth').addEventListener('click',openAuth);
+
+function openAuth(mode='login'){
+  let tab=mode==='register'?'register':'login';
+
+  modal('Аккаунт',`
+    <div class="tabs">
+      ${btn('Войти',`authTab('login')`,'button button-quiet')}
+      ${btn('Регистрация',`authTab('register')`,'button button-quiet')}
+    </div>
+    <form id="authForm">
+      ${field('Электронная почта','email','name@example.com','email')}
       ${passwordField('Пароль','password','Минимум 10 символов')}
       <button class="button" type="submit">${tab==='login'?'Войти':'Создать аккаунт'}</button>
     </form>
