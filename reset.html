@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Сброс пароля</title><link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main class="auth-page"><section class="glass auth-card">
+<a href="./">← На главную</a><h1>Новый пароль</h1>
+<form id="resetForm"><label>Новый пароль<input name="password" type="password" minlength="10" maxlength="200" required></label><button class="button" type="submit">Изменить пароль</button></form>
+<p id="result" class="muted"></p>
+</section></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./config.js"></script>
+<script>
+const result=document.getElementById('result');
+if(!window.portalSupabase){result.textContent='Сначала настрой config.js по инструкции в README.md.';document.getElementById('resetForm').hidden=true;}
+else {
+  window.portalSupabase.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY')result.textContent='Введите новый пароль.';});
+  document.getElementById('resetForm').addEventListener('submit',async e=>{
+    e.preventDefault();const password=new FormData(e.target).get('password');
+    const {error}=await window.portalSupabase.auth.updateUser({password});
+    result.textContent=error?error.message:'Пароль изменён. Теперь можно вернуться на сайт и войти.';
+    if(!error)e.target.reset();
+  });
+}
+</script>
+</body></html>

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#11151b">
+<title>Сервер — сообщество</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+<header class="topbar glass">
+  <a class="brand" href="#" data-page="home"><span class="brand-mark">✦</span><span id="brandName">SERVER / COMMUNITY</span></a>
+  <nav id="nav">
+    <button data-page="home" class="nav-link active">Главная</button>
+    <button data-page="forum" class="nav-link">Форум</button>
+    <button data-page="world" class="nav-link">Государства и города</button>
+  </nav>
+  <div class="account-area" id="accountArea"><button class="button button-quiet" id="openAuth">Войти</button></div>
+</header>
+<main id="app" class="shell">
+  <div class="loading glass">Загружаем портал…</div>
+</main>
+<footer><span>COMMUNITY PORTAL</span><span>Создано для игроков</span></footer>
+<div id="modalRoot"></div><div id="toast" class="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./config.js"></script>
+<script src="./app.js"></script>
+</body></html>
