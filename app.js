@@ -3,6 +3,242 @@ let me=null, page='home', currentSection=null, currentTopic=null, worldCache=nul
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+const sb = window.portalSupabase;
+const fail = (error) => { if (error) throw new Error(error.message || String(error)); };
+
+async function api(url, opts={}) {
+  const method=(opts.method||'GET').toUpperCase();
+  const body=opts.body?JSON.parse(opts.body):{};
+  const path=url.split('?')[0];
+  const id=(s)=>Number(s);
+  const data=async(q)=>{const {data,error}=await q;fail(error);return data;};
+  const user=async()=>{const {data,error}=await sb.auth.getUser();fail(error);return data.user;};
+  const owner=async()=>{const {data,error}=await sb.rpc('is_site_owner');fail(error);return !!data;};
+  const profile=async(uid)=>data(sb.from('profiles').select('*').eq('id',uid).maybeSingle());
+
+  if(path==='/me'){
+    const u=await user(); if(!u)return {user:null};
+    const p=await profile(u.id);
+    return {user:{id:u.id,email:u.email,verified:!!u.email_confirmed_at,minecraft_name:p?.minecraft_name||'',bio:p?.bio||'',created_at:p?.created_at||u.created_at,isAdmin:await owner()}};
+  }
+
+  if(path==='/register'&&method==='POST'){
+    const {data:d,error}=await sb.auth.signUp({email:body.email,password:body.password,options:{emailRedirectTo:window.PORTAL_BASE_URL}});
+    fail(error);
+    return {message:d.session?'Аккаунт создан. Вы вошли.':'Аккаунт создан. Подтверди почту по ссылке из письма.'};
+  }
+
+  if(path==='/login'&&method==='POST'){
+    const {data:d,error}=await sb.auth.signInWithPassword({email:body.email,password:body.password});
+    fail(error);
+    return {message:'Вы вошли.',user:d.user};
+  }
+
+  if(path==='/logout'&&method==='POST'){
+    const {error}=await sb.auth.signOut();
+    fail(error);
+    return {message:'Вы вышли.'};
+  }
+
+  if(path==='/forgot'&&method==='POST'){
+    const {error}=await sb.auth.resetPasswordForEmail(body.email,{redirectTo:window.PORTAL_BASE_URL+'reset.html'});
+    fail(error);
+    return {message:'Если аккаунт существует, письмо для сброса пароля отправлено.'};
+  }
+
+  if(path==='/home'){
+    if(method==='GET'){
+      const rows=await data(sb.from('site_settings').select('key,value'));
+      return Object.fromEntries(rows.map(x=>[x.key,x.value]));
+    }
+    if(method==='PUT'){
+      if(!(await owner()))throw new Error('Это действие доступно только владельцу сайта.');
+      const rows=Object.entries(body).map(([key,value])=>({key,value:String(value??'')}));
+      const {error}=await sb.from('site_settings').upsert(rows,{onConflict:'key'});
+      fail(error);
+      return {message:'Главная страница обновлена.'};
+    }
+  }
+
+  if(path==='/profile'){
+    const u=await user();
+    if(!u)throw new Error('Войдите в аккаунт.');
+    if(method==='GET')return {profile:await profile(u.id)};
+    if(method==='PUT'){
+      const {error}=await sb.from('profiles').update({minecraft_name:body.minecraft_name||'',bio:body.bio||''}).eq('id',u.id);
+      fail(error);
+      return {message:'Профиль сохранён.'};
+    }
+  }
+
+  if(path==='/forum'&&method==='GET'){
+    const sections=await data(sb.from('forum_sections').select('*').order('id',{ascending:false}));
+    const topics=await data(sb.from('topics').select('section_id').limit(10000));
+    return {sections:sections.map(s=>({...s,topic_count:topics.filter(t=>t.section_id===s.id).length}))};
+  }
+
+  if(path==='/forum/sections'&&method==='POST'){
+    const {data:d,error}=await sb.from('forum_sections').insert({title:body.title,description:body.description||'',allow_topics:!!body.allow_topics}).select('id').single();
+    fail(error);
+    return {id:d.id,message:'Раздел создан.'};
+  }
+
+  let m=path.match(/^\/forum\/sections\/(\d+)$/);
+
+  if(m&&method==='DELETE'){
+    const {error}=await sb.from('forum_sections').delete().eq('id',id(m[1]));
+    fail(error);
+    return {message:'Раздел удалён.'};
+  }
+
+  if(m&&method==='GET'){
+    const section=await data(sb.from('forum_sections').select('*').eq('id',id(m[1])).single());
+    const topics=await data(sb.from('topics').select('*,profiles(minecraft_name)').eq('section_id',section.id).order('id',{ascending:false}));
+    const replyRows=topics.length?await data(sb.from('posts').select('topic_id').in('topic_id',topics.map(t=>t.id))):[];
+    return {section,topics:topics.map(t=>({...t,author:t.profiles?.minecraft_name||'Игрок',reply_count:replyRows.filter(p=>p.topic_id===t.id).length}))};
+  }
+
+  m=path.match(/^\/forum\/sections\/(\d+)\/topics$/);
+
+  if(m&&method==='POST'){
+    const u=await user();
+    if(!u)throw new Error('Войдите в аккаунт.');
+    const isOwner=await owner();
+    const {data:d,error}=await sb.from('topics').insert({section_id:id(m[1]),author_id:u.id,title:body.title,body:body.body,allow_replies:isOwner?body.allow_replies!==false:true,owner_only:isOwner?!!body.owner_only:false}).select('id').single();
+    fail(error);
+    return {id:d.id,message:'Тема создана.'};
+  }
+
+  m=path.match(/^\/forum\/topics\/(\d+)$/);
+
+  if(m&&method==='GET'){
+    const topic=await data(sb.from('topics').select('*,forum_sections(title),profiles(minecraft_name)').eq('id',id(m[1])).single());
+    const posts=await data(sb.from('posts').select('*,profiles(minecraft_name)').eq('topic_id',topic.id).order('id'));
+    return {topic:{...topic,section_title:topic.forum_sections?.title,author:topic.profiles?.minecraft_name||'Игрок'},posts:posts.map(p=>({...p,author:p.profiles?.minecraft_name||'Игрок'}))};
+  }
+
+  if(m&&method==='DELETE'){
+    const {error}=await sb.from('topics').delete().eq('id',id(m[1]));
+    fail(error);
+    return {message:'Тема удалена.'};
+  }
+
+  m=path.match(/^\/forum\/topics\/(\d+)\/replies$/);
+
+  if(m&&method==='POST'){
+    const u=await user();
+    if(!u)throw new Error('Войдите в аккаунт.');
+    const {error}=await sb.from('posts').insert({topic_id:id(m[1]),author_id:u.id,body:body.body});
+    fail(error);
+    return {message:'Ответ опубликован.'};
+  }
+
+  if(path==='/world'&&method==='GET'){
+    const [states,cities]=await Promise.all([
+      data(sb.from('states').select('*,profiles!states_founder_id_fkey(minecraft_name)').order('id',{ascending:false})),
+      data(sb.from('cities').select('*,profiles!cities_founder_id_fkey(minecraft_name)').order('id',{ascending:false}))
+    ]);
+
+    const [sm,cm]=await (async()=>{
+      const u=await user();
+      if(!u)return [null,null];
+      return Promise.all([
+        data(sb.from('state_members').select('state_id').eq('user_id',u.id).maybeSingle()),
+        data(sb.from('city_members').select('city_id').eq('user_id',u.id).maybeSingle())
+      ]);
+    })();
+
+    const members=await data(sb.from('state_members').select('state_id'));
+
+    return {
+      states:states.map(s=>({...s,founder_name:s.profiles?.minecraft_name||'Игрок',members_count:members.filter(x=>x.state_id===s.id).length,cities_count:cities.filter(c=>c.state_id===s.id).length})),
+      cities:cities.map(c=>({...c,founder_name:c.profiles?.minecraft_name||'Игрок'})),
+      stateMembership:sm?.state_id||null,
+      cityMembership:cm?.city_id||null
+    };
+  }
+
+  if(path==='/world/states'&&method==='POST'){
+    const {data:d,error}=await sb.rpc('create_state',{p_name:body.name,p_emblem:body.emblem||'🏳️',p_description:body.description||''});
+    fail(error);
+    return {id:d,message:'Государство основано.'};
+  }
+
+  if(path==='/world/cities'&&method==='POST'){
+    const {data:d,error}=await sb.rpc('create_city',{p_state_id:id(body.state_id),p_name:body.name,p_emblem:body.emblem||'🏙️',p_description:body.description||''});
+    fail(error);
+    return {id:d,message:'Город основан.'};
+  }
+
+  m=path.match(/^\/world\/states\/(\d+)\/join$/);
+
+  if(m&&method==='POST'){
+    const {error}=await sb.rpc('join_state',{p_state_id:id(m[1])});
+    fail(error);
+    return {message:'Вы вступили в государство.'};
+  }
+
+  if(path==='/world/states/leave'&&method==='POST'){
+    const {error}=await sb.rpc('leave_state');
+    fail(error);
+    return {message:'Вы покинули государство и город.'};
+  }
+
+  m=path.match(/^\/world\/cities\/(\d+)\/join$/);
+
+  if(m&&method==='POST'){
+    const {error}=await sb.rpc('join_city',{p_city_id:id(m[1])});
+    fail(error);
+    return {message:'Вы вступили в город.'};
+  }
+
+  if(path==='/world/cities/leave'&&method==='POST'){
+    const {error}=await sb.rpc('leave_city');
+    fail(error);
+    return {message:'Вы покинули город.'};
+  }
+
+  m=path.match(/^\/world\/cities\/(\d+)\/capital$/);
+
+  if(m&&method==='POST'){
+    const {error}=await sb.rpc('set_capital',{p_city_id:id(m[1])});
+    fail(error);
+    return {message:'Столица назначена.'};
+  }
+
+  m=path.match(/^\/world\/states\/(\d+)$/);
+
+  if(m&&method==='DELETE'){
+    const {error}=await sb.from('states').delete().eq('id',id(m[1]));
+    fail(error);
+    return {message:'Государство удалено.'};
+  }
+
+  m=path.match(/^\/world\/cities\/(\d+)$/);
+
+  if(m&&method==='DELETE'){
+    const {error}=await sb.from('cities').delete().eq('id',id(m[1]));
+    fail(error);
+    return {message:'Город удалён.'};
+  }
+
+  throw new Error('Неизвестная операция сайта: '+method+' '+path);
+}
+
+function toast(s){
+  toastEl.textContent=s;
+  toastEl.classList.add('show');
+  setTimeout(()=>toastEl.classList.remove('show'),2800);
+}
+
+function btn(label,fn,cls='button'){
+  return `<button class="${cls}" onclick="${fn}">${label}</button>`;
+}
+
+function field(label,name,placeholder='',type='text',value=''){
+  return `<div class="field"><label>${label}</label><input name="${name}" type="${type}" placeholder="${placeholder}" value="${esc(value)}" required></div>`;
+}
+
 function passwordField(label,name,placeholder=''){
   return `
     <div class="field">
