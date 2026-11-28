@@ -822,7 +822,6 @@ function newState(){
   modal('Основать государство',`
     <form id="stateForm">
       ${field('Название','name','Название государства')}
-      ${field('Флаг или эмблема','emblem','Например: 🏳️')}
       ${area('Описание','description','Расскажите о государстве')}
       <button class="button">Основать</button>
     </form>
@@ -861,7 +860,6 @@ function newCity(){
         </select>
       </div>
       ${field('Название города','name','Название')}
-      ${field('Герб или эмблема','emblem','Например: 🏙️')}
       ${area('Описание','description','Расскажите о городе')}
       <button class="button">Основать город</button>
     </form>
